@@ -40,13 +40,13 @@ fine.
 
 In Xcode: **File → Add Package Dependencies…** and paste
 `https://github.com/Anecdote-AI/clarity-ios-sdk` (rule: *Up to Next Major
-Version*, from `1.7.1`). Or in `Package.swift`:
+Version*, from `1.8.0`). Or in `Package.swift`:
 
 ```swift
 dependencies: [
     .package(
         url: "https://github.com/Anecdote-AI/clarity-ios-sdk",
-        .upToNextMajor(from: "1.7.1")
+        .upToNextMajor(from: "1.8.0")
     )
 ]
 ```
@@ -54,7 +54,7 @@ dependencies: [
 ### CocoaPods
 
 ```ruby
-pod 'ClaritySDK', '~> 1.6'
+pod 'ClaritySDK', '~> 1.8'
 ```
 
 Then `pod install`. Same source, same versions as SPM — pick whichever your
@@ -117,9 +117,12 @@ conversation is kept. `Clarity.resetSession()` is the explicit logout.
 
 ### Verify who the user is (signed identity)
 
-An `externalId` on its own is a claim the app makes about itself. To have
-Clarity trust it, your own backend signs a short-lived token for the logged-in
-user and the app hands that token to the SDK:
+An `externalId` on its own is a claim the app makes about itself. Without a
+token the user keeps only the conversation started on that install: a new
+install or device starts a separate contact and does not show their earlier
+conversations. To have Clarity trust the id, your own backend signs a
+short-lived token for the logged-in user and the app hands that token to the
+SDK:
 
 ```swift
 // 1. After login, ask YOUR backend for a Clarity token for this user.
@@ -547,6 +550,16 @@ Clarity.registerTool(ClarityTool(
   does the same for a press that looks like a payment ("Pay now", "Confirm"
   next to "48.20 EUR", a link to a checkout) or deleting the account. See
   [Approval modes](https://docs.support.onclarity.com/sdks/in-app-tools#approval-modes).
+- Since 1.8.0: a button on a screen in the chat (an `in_app_action` step)
+  runs an action with no card, the press being the customer's consent. An
+  action that would always ask on a card (`sensitive`, `requiresSecurityCheck`,
+  or one that reads like a payment) runs on a press only after your
+  `Clarity.setSecurityCheck` check passes for it; with no check set it does
+  not run. The SDK holds a `sensitive` tool to this itself, and
+  `click_element` never presses a payment control for such a button. Inside
+  a handler, `Clarity.currentToolCall?.screenPress` says the call came from
+  a press, so your app can refuse it. See
+  [From a button on a screen](https://docs.support.onclarity.com/sdks/in-app-tools#from-a-button-on-a-screen).
 - During a voice call, an action can put your app in view while it runs:
   register it with `collapseCallOnAllow: true`, and once the customer taps
   Allow the call folds back to its bubble while the steps run. Every step of

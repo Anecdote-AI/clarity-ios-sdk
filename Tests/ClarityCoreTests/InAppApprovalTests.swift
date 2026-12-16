@@ -304,7 +304,7 @@ final class InAppApprovalTests: XCTestCase {
 
     func testTheCallCarriesHowItWasApproved() {
         let raw = #"{"action":"inAppToolCall","callId":"c1","name":"remove_device","kind":"action","approval":"allow_all"}"#
-        guard case .inAppToolCall(_, _, _, _, _, _, let approval)? = BridgeMessage.parse(raw) else {
+        guard case .inAppToolCall(_, _, _, _, _, _, let approval, _)? = BridgeMessage.parse(raw) else {
             return XCTFail("not parsed")
         }
         XCTAssertEqual(approval, "allow_all")

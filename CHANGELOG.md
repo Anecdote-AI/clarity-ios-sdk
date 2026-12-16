@@ -1,5 +1,26 @@
 # Changelog
 
+## 1.8.0
+
+Screen presses and the security check, and a fix for the sheet's shadow during a `.fade` tool reveal.
+
+- **A press on a screen's button** (an `in_app_action` step) of an action that
+  always asks on a card — `sensitive`, `requiresSecurityCheck`, or one that
+  reads like a payment — runs only after the app's security check passed for
+  that press. The page asks for it with `inAppSecurityCheck` +
+  `screenPress: true`; the SDK runs the check whatever the tool registered
+  and answers `outcome` `passed`, `not_passed` or `unavailable` (no check
+  set). A `sensitive` tool's press runs only with a pass from a check this SDK
+  ran for that call id; without one it is answered
+  `security_check_unavailable:<category>`. `click_element` refuses a payment
+  control on a press, as under a grant.
+- **`Clarity.currentToolCall`** (`ClarityToolCall.screenPress`): inside a
+  handler, whether the customer pressed a screen's button for the call
+  (bridge field `screenPress` on `inAppToolCall`).
+- **Fix: a `.fade` tool reveal now fades the whole sheet.** Before, only the
+  chat view faded, and the sheet's background card and shadow stayed over the
+  app while the tool ran.
+
 ## 1.7.1
 
 Voice call state for the app, calls that survive the chat closing, and `show(message:)`.

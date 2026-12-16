@@ -943,7 +943,7 @@ final class WidgetEngine: NSObject {
             openExternalLink(url)
         case .requestPresentation(let fullScreen):
             applyRequestedPresentation(fullScreen: fullScreen)
-        case .inAppToolCall(let callId, let name, let kind, let argumentsJSON, let timeoutMs, let accentColor, let approval):
+        case .inAppToolCall(let callId, let name, let kind, let argumentsJSON, let timeoutMs, let accentColor, let approval, let screenPress):
             debug("in-app tool: \(name) (\(callId))")
             TemplateRuntime.shared.accentColor = OverlayHost.color(hex: accentColor) ?? OverlayHost.defaultAccent
             inAppTools.run(
@@ -952,11 +952,12 @@ final class WidgetEngine: NSObject {
                 kind: kind,
                 arguments: JSONEncoding.object(from: argumentsJSON) ?? [:],
                 timeoutMs: timeoutMs,
-                approval: approval
+                approval: approval,
+                screenPress: screenPress
             )
-        case .inAppSecurityCheck(let requestId, let tools, let callIds):
+        case .inAppSecurityCheck(let requestId, let tools, let callIds, let screenPress):
             debug("in-app security check for \(tools.count) step(s)")
-            inAppTools.securityCheck(requestId: requestId, tools: tools, callIds: callIds)
+            inAppTools.securityCheck(requestId: requestId, tools: tools, callIds: callIds, screenPress: screenPress)
         case .voiceCallStatus(let state, let label):
             voiceCallStatus(state: state, label: label)
         case .collapseVoiceCall:

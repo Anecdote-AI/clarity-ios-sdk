@@ -57,14 +57,18 @@ enum BridgeMessage: Equatable {
         callId: String, name: String, kind: ClarityToolKind, argumentsJSON: String, timeoutMs: Int,
         accentColor: String? = nil,
         // Set when the call came without a card: `session` or `allow_all`.
-        approval: String? = nil
+        approval: String? = nil,
+        // The customer pressed a screen's button for it (`in_app_action`).
+        screenPress: Bool = false
     )
     /// The backend refused some of the host's tool declarations.
     case inAppToolsRejected([InAppToolRejection])
     /// The customer allowed a card with a tool that needs the app's security
     /// check. `callIds` are the card's step call ids in the order of `tools`;
     /// nil only when the key is absent (a page that predates them).
-    case inAppSecurityCheck(requestId: String, tools: [String], callIds: [String]?)
+    /// `screenPress`: the check is for a press on a screen's button, so it runs
+    /// whatever the tool registered, and the page hears what it did.
+    case inAppSecurityCheck(requestId: String, tools: [String], callIds: [String]?, screenPress: Bool = false)
     /// What the voice assistant is doing in the page's call; `ended` once it is over.
     case voiceCallStatus(state: String, label: String)
     /// The customer pressed the call's collapse button.
@@ -135,7 +139,8 @@ enum BridgeMessage: Equatable {
                 // so the card gets no pass. Not compacted: a call id that is
                 // not a string stays in its place as "", which fails the
                 // whole card closed (`InAppCallGate.recordPass`).
-                callIds: json["callIds"].map { ($0 as? [Any] ?? []).map { $0 as? String ?? "" } }
+                callIds: json["callIds"].map { ($0 as? [Any] ?? []).map { $0 as? String ?? "" } },
+                screenPress: (json["screenPress"] as? Bool) == true
             )
         case "inAppToolCall":
             guard let callId = json["callId"] as? String, !callId.isEmpty,
@@ -149,7 +154,8 @@ enum BridgeMessage: Equatable {
                 argumentsJSON: JSONEncoding.objectString(arguments),
                 timeoutMs: intValue(json["timeoutMs"]) ?? defaultInAppTimeoutMs,
                 accentColor: json["accentColor"] as? String,
-                approval: (json["approval"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+                approval: (json["approval"] as? String).flatMap { $0.isEmpty ? nil : $0 },
+                screenPress: (json["screenPress"] as? Bool) == true
             )
         case "voiceCallStatus":
             return .voiceCallStatus(

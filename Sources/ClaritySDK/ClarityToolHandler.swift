@@ -24,6 +24,30 @@ public typealias ClarityToolHandler = @MainActor (
     _ completion: @escaping ClarityToolCompletion
 ) -> Void
 
+/// One call of an in-app tool, as the SDK hands it to the tool's handler.
+/// Read it with `Clarity.currentToolCall` when the handler starts.
+public struct ClarityToolCall: Sendable {
+    /// The tool's name.
+    public let name: String
+    /// The customer pressed a button on a screen in the chat for this call
+    /// (an `in_app_action` step): the agent did not call it, and no card was
+    /// shown. A tool marked `sensitive` or `requiresSecurityCheck` gets here
+    /// only after the app's security check passed for this press. Refuse it
+    /// with `.failure` if your app does not take actions from a screen.
+    public let screenPress: Bool
+
+    public init(name: String, screenPress: Bool) {
+        self.name = name
+        self.screenPress = screenPress
+    }
+}
+
+/// The call a handler is running for, set only while the SDK calls it.
+@MainActor
+enum ClarityToolCallContext {
+    static var current: ClarityToolCall?
+}
+
 /// Whether the customer is asked before an in-app tool runs.
 public enum ClarityToolKind: String {
     /// Changes nothing the customer sees; the agent calls it when it needs the data.

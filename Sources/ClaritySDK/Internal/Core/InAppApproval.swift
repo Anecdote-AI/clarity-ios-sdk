@@ -32,6 +32,20 @@ enum InAppApproval {
         category.map { "\(approvalRequired):\($0)" } ?? approvalRequired
     }
 
+    /// A press on a screen's button never gets a card: one that always asks
+    /// runs only after the app's security check passed for it. Without that
+    /// pass it is answered `security_check_unavailable:<category>`.
+    static let securityCheckUnavailable = "security_check_unavailable"
+
+    static func securityCheckUnavailableError(_ category: String) -> String {
+        "\(securityCheckUnavailable):\(category)"
+    }
+
+    /// How a screen press reaches the SDK's own templates in place of an
+    /// approval: no card was shown, so `click_element` refuses a press that
+    /// reads like money, as it does under a grant.
+    static let sourceScreenPress = "screen_press"
+
     // MARK: - The lexicon
 
     // Spelled out as on Android, where `\w`, `\s` and `\d` are not Unicode:

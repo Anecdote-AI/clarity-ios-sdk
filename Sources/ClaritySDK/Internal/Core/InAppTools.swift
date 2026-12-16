@@ -312,12 +312,20 @@ final class InAppToolRegistry {
         return declaration
     }
 
-    static func securityCheckResultMessage(requestId: String, passed: Bool) -> String {
-        JSONEncoding.objectString([
+    /// What the app's security check did for a screen press: the page tells
+    /// a cancel (the customer may press again) from an app with no check.
+    static let checkPassed = "passed"
+    static let checkNotPassed = "not_passed"
+    static let checkUnavailable = "unavailable"
+
+    static func securityCheckResultMessage(requestId: String, passed: Bool, outcome: String? = nil) -> String {
+        var message: [String: Any] = [
             "action": "inAppSecurityCheckResult",
             "requestId": requestId,
             "passed": passed,
-        ])
+        ]
+        if let outcome { message["outcome"] = outcome }
+        return JSONEncoding.objectString(message)
     }
 
     static func declaration(_ tool: ClarityTool) -> [String: Any] {

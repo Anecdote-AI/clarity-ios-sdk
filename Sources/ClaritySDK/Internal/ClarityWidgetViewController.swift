@@ -694,8 +694,12 @@ final class ClarityWidgetViewController: UIViewController {
         isCollapsingToBubble = false
         collapseStill?.removeFromSuperview()
         collapseStill = nil
-        presentationController?.containerView?.alpha = 1
-        presentationController?.presentedView?.isUserInteractionEnabled = true
+        // A fade reveal that was holding the sheet aside when the collapse began
+        // still holds it: the empty card must not come back over the app, nor
+        // take its taps. `endReveal` brings it back.
+        let heldAside = reveal?.style == .fade
+        presentationController?.containerView?.alpha = heldAside ? 0 : 1
+        presentationController?.presentedView?.isUserInteractionEnabled = !heldAside
         engine.voice.expand()
         ready?()
     }
@@ -836,7 +840,7 @@ extension ClarityWidgetViewController: InAppRevealSurface {
             // An invisible sheet must not take the taps meant for the app.
             presentationController?.presentedView?.isUserInteractionEnabled = false
             UIView.animate(withDuration: Self.revealSheetMove, animations: {
-                self.view.alpha = 0
+                self.setSheetFaded(true)
                 cover.alpha = 1
             }) { _ in ready() }
         }
@@ -902,12 +906,36 @@ extension ClarityWidgetViewController: InAppRevealSurface {
                 }) { _ in current.cover.removeFromSuperview() }
             }
         case .fade:
-            presentationController?.presentedView?.isUserInteractionEnabled = true
+            // A voice-call collapse that began during the reveal is fading the
+            // sheet out for good: bringing the chat back must not cut that
+            // short (`cancelCollapse` restores the sheet if the collapse is
+            // called off).
+            if !isCollapsingToBubble {
+                presentationController?.presentedView?.isUserInteractionEnabled = true
+            }
             sheet?.animateChanges { sheet?.largestUndimmedDetentIdentifier = nil }
             UIView.animate(withDuration: Self.revealSheetMove, animations: {
-                self.view.alpha = 1
+                self.setSheetFaded(false)
                 current.cover.alpha = 0
             }) { _ in current.cover.removeFromSuperview() }
+        }
+    }
+
+    /// Fades the whole sheet, not only the chat in it. UIKit draws the sheet's
+    /// background card, rounded corners and shadow on the presentation
+    /// controller's views, outside `view`: fading just `view` left that chrome
+    /// over the app as a translucent ghost of the sheet. The presentation's
+    /// `containerView` holds all of it (the `presentedView` with its shadow,
+    /// and the dimming), and is what the voice-call collapse fades too. (Setting
+    /// the `presentedView`'s own alpha was tried first: on the iOS 26
+    /// simulator it read back 1 once the step-aside's detent change had run.)
+    /// Inside an animation block; the chat and its chrome leave and return as
+    /// one.
+    private func setSheetFaded(_ faded: Bool) {
+        let alpha: CGFloat = faded ? 0 : 1
+        view.alpha = alpha
+        if faded || !isCollapsingToBubble {
+            presentationController?.containerView?.alpha = alpha
         }
     }
 

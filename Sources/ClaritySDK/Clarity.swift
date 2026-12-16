@@ -484,6 +484,24 @@ public enum Clarity {
         InAppToolRegistry.shared.securityCheck = check
     }
 
+    /// The call an in-app tool's handler is running for: whether the customer
+    /// pressed a screen's button for it (`screenPress`). Set while the SDK
+    /// calls the handler, nil otherwise, so read it as the handler starts,
+    /// before any `await` or callback.
+    ///
+    /// ```swift
+    /// Clarity.registerTool(ClarityTool(name: "transfer_funds", description: "…") { arguments, completion in
+    ///     if Clarity.currentToolCall?.screenPress == true {
+    ///         return completion(.failure("Transfers are made in the app."))
+    ///     }
+    ///     …
+    /// })
+    /// ```
+    @MainActor
+    public static var currentToolCall: ClarityToolCall? {
+        ClarityToolCallContext.current
+    }
+
     /// Stop implementing an in-app tool; the agent's calls get "unavailable".
     public static func unregisterTool(_ name: String) {
         guard InAppToolRegistry.shared.unregister(name) else { return }

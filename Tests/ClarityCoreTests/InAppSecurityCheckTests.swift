@@ -136,7 +136,7 @@ final class InAppSecurityCheckTests: XCTestCase {
     func testTheRequestIsReadFromThePage() {
         let message = BridgeMessage.parse(#"{"action":"inAppSecurityCheck","requestId":"r1","tools":["remove_device",7]}"#)
 
-        guard case .inAppSecurityCheck(let requestId, let tools, let callIds)? = message else {
+        guard case .inAppSecurityCheck(let requestId, let tools, let callIds, _)? = message else {
             return XCTFail("not parsed: \(String(describing: message))")
         }
         XCTAssertEqual(requestId, "r1")
@@ -151,7 +151,7 @@ final class InAppSecurityCheckTests: XCTestCase {
             let message = BridgeMessage.parse(
                 #"{"action":"inAppSecurityCheck","requestId":"r1","tools":["remove_device"],"callIds":"# + raw + "}"
             )
-            guard case .inAppSecurityCheck(_, _, let callIds)? = message else {
+            guard case .inAppSecurityCheck(_, _, let callIds, _)? = message else {
                 return XCTFail("not parsed: \(raw)")
             }
             XCTAssertEqual(callIds, [], raw)

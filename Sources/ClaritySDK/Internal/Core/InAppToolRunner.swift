@@ -74,7 +74,8 @@ final class InAppToolRunner {
         kind: ClarityToolKind,
         arguments: [String: Any],
         timeoutMs: Int,
-        approval: String? = nil
+        approval: String? = nil,
+        screenPress: Bool = false
     ) {
         guard let tool = registry.tool(named: name) else {
             send(InAppToolRegistry.resultMessage(callId: callId, status: InAppToolRegistry.statusUnavailable))
@@ -103,8 +104,18 @@ final class InAppToolRunner {
             refuse(callId: callId, name: name, reason: InAppCallGate.errorKindMismatch)
             return
         }
-        if tool.requiresSecurityCheck, !gate.consumePass(callId: callId, name: name) {
-            refuse(callId: callId, name: name, reason: InAppCallGate.errorSecurityCheckRequired)
+        // One security check this SDK ran for this very call lets it run once,
+        // whatever asks for the check: the tool itself, or a press on a
+        // screen's button (never a card) of a tool the app marked sensitive.
+        // The pass is spent once, or a tool with both could never run.
+        let pressedSensitive = screenPress ? tool.approval?.sensitive : nil
+        if tool.requiresSecurityCheck || pressedSensitive != nil,
+           !gate.consumePass(callId: callId, name: name) {
+            refuse(
+                callId: callId, name: name,
+                reason: pressedSensitive.map { InAppApproval.securityCheckUnavailableError($0.rawValue) }
+                    ?? InAppCallGate.errorSecurityCheckRequired
+            )
             return
         }
         let completion = OnceCompletion(callId: callId, send: send)
@@ -129,7 +140,7 @@ final class InAppToolRunner {
         after(timeoutMs) { completion.expire() }
         willRun?(tool)
         guard let reveal = tool.reveal, let reveals else {
-            invoke(tool, arguments: arguments, approval: approval, completion: completion)
+            invoke(tool, arguments: arguments, approval: approval, screenPress: screenPress, completion: completion)
             return
         }
         // The chat steps aside first; it learns of the answer (or the
@@ -146,7 +157,7 @@ final class InAppToolRunner {
             }
             // This call's own approval, captured here: another call that
             // arrives during the reveal runs with its own.
-            self?.invoke(tool, arguments: arguments, approval: approval, completion: completion)
+            self?.invoke(tool, arguments: arguments, approval: approval, screenPress: screenPress, completion: completion)
         }
     }
 
@@ -176,25 +187,47 @@ final class InAppToolRunner {
     /// the answer the page hears as passed records the passes the card's
     /// steps run on (`InAppCallGate`), bound to `callIds` when the page sent
     /// them.
-    func securityCheck(requestId: String, tools names: [String], callIds: [String]?) {
+    ///
+    /// `screenPress`: the check is for a press on a screen's button, which the
+    /// page asks for a tool that always asks. It runs whatever the tool
+    /// registered, its pass also covers a `sensitive` tool, and the page
+    /// hears what it did (`outcome`): passed, not passed (the customer may
+    /// press again), or unavailable (no check is set).
+    func securityCheck(requestId: String, tools names: [String], callIds: [String]?, screenPress: Bool = false) {
         let answer = OnceSecurityAnswer { [send, gate, registry, log] passed in
             if passed {
                 let recorded = gate.recordPass(tools: names, callIds: callIds) {
-                    registry.tool(named: $0)?.requiresSecurityCheck == true
+                    let tool = registry.tool(named: $0)
+                    return tool?.requiresSecurityCheck == true
+                        || (screenPress && tool?.approval?.sensitive != nil)
                 }
                 if !recorded {
                     log("The security check passed, but the card's call ids do not match its steps: no step may run")
                 }
             }
-            send(InAppToolRegistry.securityCheckResultMessage(requestId: requestId, passed: passed))
+            send(InAppToolRegistry.securityCheckResultMessage(
+                requestId: requestId, passed: passed,
+                outcome: screenPress
+                    ? (passed ? InAppToolRegistry.checkPassed : InAppToolRegistry.checkNotPassed)
+                    : nil
+            ))
         }
-        guard registry.needsSecurityCheck(names) else {
+        guard screenPress || registry.needsSecurityCheck(names) else {
             answer.resolve(true)
             return
         }
         guard let check = registry.securityCheck else {
             ClarityLog.log("A tool on this card needs the app's security check, but none is set (Clarity.setSecurityCheck): not run")
-            answer.resolve(false)
+            if screenPress {
+                // Told apart from a cancel: pressing again changes nothing.
+                answer.resolveUnavailable {
+                    send(InAppToolRegistry.securityCheckResultMessage(
+                        requestId: requestId, passed: false, outcome: InAppToolRegistry.checkUnavailable
+                    ))
+                }
+            } else {
+                answer.resolve(false)
+            }
             return
         }
         after(Self.securityCheckCapSeconds * 1000) { answer.resolve(false) }
@@ -212,14 +245,20 @@ final class InAppToolRunner {
         _ tool: ClarityTool,
         arguments: [String: Any],
         approval: String?,
+        screenPress: Bool,
         completion: OnceCompletion
     ) {
         // The engine calls this on the main thread. The check only matters to
         // the macOS host build of `swift test`; the SDK itself needs iOS 15.
         if #available(iOS 13.0, macOS 10.15, *) {
             MainActor.assumeIsolated {
+                ClarityToolCallContext.current = ClarityToolCall(name: tool.name, screenPress: screenPress)
+                defer { ClarityToolCallContext.current = nil }
                 if let approvedHandler = tool.approvedHandler {
-                    approvedHandler(arguments, approval) { result in completion.complete(result) }
+                    // A press had no card either: the templates judge it as
+                    // they judge a call under a grant.
+                    let source = approval ?? (screenPress ? InAppApproval.sourceScreenPress : nil)
+                    approvedHandler(arguments, source) { result in completion.complete(result) }
                 } else {
                     tool.handler(arguments) { result in completion.complete(result) }
                 }
@@ -247,5 +286,14 @@ final class OnceSecurityAnswer: @unchecked Sendable {
         answered = true
         lock.unlock()
         if first { send(passed) }
+    }
+
+    /// Answers once, with `send` of its own instead of passed / not passed.
+    func resolveUnavailable(_ sendUnavailable: () -> Void) {
+        lock.lock()
+        let first = !answered
+        answered = true
+        lock.unlock()
+        if first { sendUnavailable() }
     }
 }
