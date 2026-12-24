@@ -1,5 +1,33 @@
 # Changelog
 
+## 1.9.0
+
+Campaign posts over the app.
+
+- **Campaign posts** (announcements your team sends from the Support Portal's
+  Campaigns page) now show over your app in a transparent full-screen overlay,
+  presented from the top view controller. A post shows only while the app is
+  active, the chat is closed and no voice call is on; it is modal for
+  VoiceOver (the escape gesture closes it) and turns with the app. The SDK
+  advertises it to the chat (`nativeCapabilities` gains `campaignPost`),
+  answers the chat's `showCampaignPost` / `campaignPostClosed` with
+  `campaignPostShown {shown, dismissed}`, and sends `checkCampaignPosts` when
+  the page has loaded, when the app comes back from the background, and when a
+  campaign push arrives (through `handlePush`) or a post's push is tapped. A
+  post is not the chat: no `ClarityListener` callback, and `isWidgetVisible`
+  stays `false`.
+- **A post's push opens no chat.** `handleNotificationResponse` brings a tapped
+  post's push (`campaign_kind: post`) to the app, where the post shows; a
+  campaign chat message's push still opens its conversation. Showing a post
+  removes its notification.
+- **`handlePush` from `willPresent`**: for a campaign push it makes the chat look
+  for a post at once; it still shows nothing for an alert push. The README's
+  `willPresent` example now calls it.
+- **Each campaign message gets its own local notification** (a payload without
+  an alert, shown by `handlePush`), so it never replaces an unread support
+  reply's, nor another campaign's. Opening the chat clears campaign chat
+  messages' local notifications as it clears a reply's, and keeps posts'.
+
 ## 1.8.0
 
 Screen presses and the security check, and a fix for the sheet's shadow during a `.fade` tool reveal.

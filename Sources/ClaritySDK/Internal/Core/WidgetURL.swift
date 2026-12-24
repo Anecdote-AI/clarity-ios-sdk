@@ -14,6 +14,9 @@ enum WidgetURL {
     static let microphoneCapability = "microphone"
     /// This SDK can collapse a voice call to a bubble over the host app.
     static let voiceCollapseCapability = "voiceCollapse"
+    /// This SDK can lay the page over the app for a campaign announcement
+    /// (`CampaignPostHost`), and tells the page when to look for one.
+    static let campaignPostCapability = "campaignPost"
 
     static func build(
         config: ClarityConfig,
@@ -43,12 +46,15 @@ enum WidgetURL {
         // prompts instead of denying). SDK builds that predate the param
         // never send it, so the page keeps voice and dictation hidden there.
         // A call needs the microphone, so collapsing one is offered with it.
+        // Campaign announcements need nothing of the host's: always offered.
+        // Same order as Android's `WidgetUrl.kt`.
+        var capabilities: [String] = []
         if microphoneAvailable {
-            params.append((
-                nativeCapabilitiesParam,
-                "\(microphoneCapability),\(voiceCollapseCapability)"
-            ))
+            capabilities.append(microphoneCapability)
+            capabilities.append(voiceCollapseCapability)
         }
+        capabilities.append(campaignPostCapability)
+        params.append((nativeCapabilitiesParam, capabilities.joined(separator: ",")))
         if let language = config.language { params.append(("language", language)) }
         if let externalId = user.externalId { params.append(("externalId", externalId)) }
         if let firstName = user.firstName { params.append(("firstName", firstName)) }

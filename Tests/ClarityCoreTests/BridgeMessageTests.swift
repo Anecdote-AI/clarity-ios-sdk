@@ -35,11 +35,11 @@ final class BridgeMessageTests: XCTestCase {
     /// load timeout 15s later.
     func testRejectedSessionPayloadFromTheLiveChatPage() {
         assertParse(
-            #"{"action":"pageLoadedError","error":{"code":422,"message":"live chat session was not completed: required contact attributes are missing (company, plan) - set them before the widget loads"}}"#,
+            #"{"action":"pageLoadedError","error":{"code":401,"message":"live chat session was not completed: the identity token was refused (identity_token_invalid) - issue a fresh one before the widget loads"}}"#,
             .pageLoadedError(
-                code: 422,
-                message: "live chat session was not completed: required contact attributes "
-                    + "are missing (company, plan) - set them before the widget loads"
+                code: 401,
+                message: "live chat session was not completed: the identity token was refused "
+                    + "(identity_token_invalid) - issue a fresh one before the widget loads"
             )
         )
     }
@@ -164,5 +164,16 @@ final class BridgeMessageTests: XCTestCase {
     /// Extra fields must never break parsing (the page may evolve first).
     func testExtraFieldsTolerated() {
         assertParse(#"{"action":"pageLoaded","future":"field"}"#, .pageLoaded)
+    }
+
+    // Campaign announcements (ACX-2356): Android twin `MessageActionTest`
+    // `theCampaignPostHandshakeDecodes`.
+    func testTheCampaignPostHandshakeDecodes() {
+        assertParse(#"{"action":"showCampaignPost","messageId":12}"#, .showCampaignPost(messageId: 12))
+        // The id only clears the post's notification: a missing or unusable one still asks.
+        assertParse(#"{"action":"showCampaignPost"}"#, .showCampaignPost(messageId: nil))
+        assertParse(#"{"action":"showCampaignPost","messageId":"x"}"#, .showCampaignPost(messageId: nil))
+        assertParse(#"{"action":"showCampaignPost","messageId":-4}"#, .showCampaignPost(messageId: nil))
+        assertParse(#"{"action":"campaignPostClosed"}"#, .campaignPostClosed)
     }
 }

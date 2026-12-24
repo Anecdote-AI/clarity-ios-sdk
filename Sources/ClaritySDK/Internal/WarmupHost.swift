@@ -37,6 +37,7 @@ enum WarmupHost {
     /// SDK before any window exists, the attach re-arms on the next window
     /// becoming key instead of silently dooming the load.
     static func attach(_ webView: WKWebView) {
+        attachCount += 1
         if tryAttach(webView) {
             stopWaitingForWindow()
             return
@@ -63,6 +64,25 @@ enum WarmupHost {
                 }
                 if tryAttach(webView) { stopWaitingForWindow() }
             }
+        }
+    }
+
+    /// Bumped by every `attach`: a wake ends only if nothing attached since.
+    private static var attachCount = 0
+
+    /// Hosts a loaded, windowless page for `duration` (ACX-2356, `PageWake`):
+    /// WebKit may hold a hidden page's timers and requests until it is shown,
+    /// and a campaign check sent to it would wait for the chat to open. Back
+    /// to windowless afterwards — unless something else attached the WebView
+    /// meanwhile (a presentation's reveal gate, a load), which then owns it;
+    /// a presentation or the announcement's overlay that took it leaves the
+    /// detach a no-op, as it is no longer hosted here.
+    static func wake(_ webView: WKWebView, for duration: TimeInterval) {
+        attach(webView)
+        let woken = attachCount
+        DispatchQueue.main.asyncAfter(deadline: .now() + duration) { [weak webView] in
+            guard let webView, woken == attachCount else { return }
+            detach(webView)
         }
     }
 

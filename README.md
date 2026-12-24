@@ -40,13 +40,13 @@ fine.
 
 In Xcode: **File → Add Package Dependencies…** and paste
 `https://github.com/Anecdote-AI/clarity-ios-sdk` (rule: *Up to Next Major
-Version*, from `1.8.0`). Or in `Package.swift`:
+Version*, from `1.9.0`). Or in `Package.swift`:
 
 ```swift
 dependencies: [
     .package(
         url: "https://github.com/Anecdote-AI/clarity-ios-sdk",
-        .upToNextMajor(from: "1.8.0")
+        .upToNextMajor(from: "1.9.0")
     )
 ]
 ```
@@ -54,13 +54,13 @@ dependencies: [
 ### CocoaPods
 
 ```ruby
-pod 'ClaritySDK', '~> 1.8'
+pod 'ClaritySDK', '~> 1.7'
 ```
 
-Then `pod install`. Same source, same versions as SPM — pick whichever your
-project already uses. (CocoaPods is also what a Flutter or React Native plugin
-needs, since a plugin's iOS side is a pod and cannot depend on an SPM-only
-package.)
+Then `pod install`. CocoaPods stopped accepting new versions of any library
+in December 2026, so it offers ClaritySDK up to 1.7.1. Version 1.8.0 and
+later, and the features they add, come through SPM only. Use SPM if your
+project can.
 
 The location provider for the ready-made `get_location` tool (since 1.6.0) is
 separate and opt-in: the `ClarityLocation` product with SPM, `pod 'ClaritySDK/Location'`
@@ -270,18 +270,9 @@ Clarity.setTicketAttributes(["order_id": "A-1042"])
 Clarity.logEvent("checkout_failed", params: ["code": "card_declined"])
 ```
 
-All safe to call any time from any thread; values queue until the widget
-session is live. Server-side event ingestion activates with the platform's
+Call them after `Clarity.initialize`, from any thread. Values set before
+the widget session is live are kept and sent once it is ready. Server-side event ingestion activates with the platform's
 product-events rollout for your organization — ask your Clarity contact.
-
-**If your workspace marks contact attributes as required,** set them
-immediately after `Clarity.init` — before the widget first loads, not just
-before the first `show()`. Only attributes present at load time reach the
-session; a session missing a required one is rejected, and a rejected session
-never becomes ready, so `show()` reports `.pageLoadFailed` with the missing keys
-named in the message. With the default `autoPreload: true` the first load starts
-~1.5s after `init` — beat it, or set `autoPreload: false` and call
-`Clarity.preload()` once the attributes are in.
 
 While developing, a **debug-only** screen names the reason whenever the widget
 fails to open, so a misconfiguration is visible without wiring a listener. It
@@ -326,7 +317,11 @@ func userNotificationCenter(
     willPresent notification: UNNotification,
     withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
 ) {
-    if Clarity.isClarityPush(userInfo: notification.request.content.userInfo) {
+    let userInfo = notification.request.content.userInfo
+    if Clarity.isClarityPush(userInfo: userInfo) {
+        // Shows nothing for Clarity's alert pushes; a campaign post shows
+        // over your app at once (see Campaigns below).
+        Clarity.handlePush(userInfo: userInfo)
         // While the chat is open the reply is already on screen.
         completionHandler(Clarity.isWidgetVisible ? [] : [.banner, .list, .sound])
         return
@@ -353,18 +348,57 @@ unbind the device from the previous customer's conversation, so their messages
 stop arriving as pushes on a signed-out phone. The token is kept; the next
 session registers it again.
 
-Clarity's pushes need no `handlePush`: the system displays them, and
-`willPresent` decides in the foreground. `Clarity.handlePush(userInfo:)` is for
-a Clarity payload that arrives without an alert (for example one your own
-server relays as a data message): it shows it as the SDK's local notification,
-whose tap opens the same conversation. For an alert push it shows nothing and
-just returns `true`, so calling it from
+The system displays Clarity's pushes, and `willPresent` decides in the
+foreground. `Clarity.handlePush(userInfo:)` shows nothing for these alert pushes
+and just returns `true`, so calling it from `willPresent` or
 `application(_:didReceiveRemoteNotification:fetchCompletionHandler:)` never
-shows a push twice.
+shows a push twice. Called from `willPresent`, it lets a campaign post show
+as soon as its push arrives (see Campaigns below). It is also for a Clarity
+payload that arrives without an alert (for example one your own server relays
+as a data message): it shows it as the SDK's local notification, whose tap
+opens the same conversation.
 
 If your app registers Firebase Cloud Messaging tokens on iOS instead of APNs
 tokens (for example through Flutter's `firebase_messaging`), also upload your
 Firebase service account on the same iOS channel.
+
+### Campaigns (chat messages and posts)
+
+Campaigns are messages your team sends to customers from the Support Portal's
+**Campaigns** page. The SDK shows them with no new API calls. A post is not
+the chat: it fires no `ClarityListener` callback, and `Clarity.isWidgetVisible`
+stays `false` while it is up.
+
+- **Chat message:** arrives in the customer's chat as a conversation started by
+  your team, and the customer can reply to it like any other message.
+- **Post:** an announcement card. The SDK shows it over your app in a
+  transparent full-screen overlay, presented from your top view controller as
+  the chat is. It shows only when your app is active, the chat is closed and
+  no voice call is on. The SDK checks for posts when the widget page has
+  loaded, when your app comes back to the foreground, and when a campaign
+  push arrives or is tapped. If one can't show yet, it waits for the next
+  check. The customer closes the card with its own controls, or with the
+  VoiceOver escape gesture. A post they closed does not come back. VoiceOver
+  reads only the card while it is up, and the card turns with your app when
+  the device rotates.
+
+With the default `autoPreload` the widget page loads shortly after
+`Clarity.initialize`. With `autoPreload: false`, posts start to show after you
+call `Clarity.preload()` or the customer first opens the chat. A post's
+button that leads to a screen of your app is left out on iOS for now. The
+card shows without it.
+
+**Push:** campaign pushes use the setup above (`setDeviceToken`,
+`willPresent` and `handleNotificationResponse`). The only campaign-specific
+step is the `Clarity.handlePush(userInfo:)` call in `willPresent` shown above.
+Without it, a post whose push arrives while your app is open shows the next
+time your app comes back to the foreground. Each campaign message is its own
+notification, so it never replaces an unread support reply.
+
+- Tapping a chat message's push opens the chat at that conversation.
+- Tapping a post's push brings your app forward without opening the chat, and
+  the post shows over your app. A post's notification is removed once the post
+  has shown in the app.
 
 ## 10. Attachments and the camera
 

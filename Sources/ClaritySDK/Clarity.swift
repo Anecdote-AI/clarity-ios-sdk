@@ -377,16 +377,27 @@ public enum Clarity {
     /// rendered as the SDK's local notification. Either way a tap opens the
     /// chat at the push's conversation (`ticket_id`) through
     /// `handleNotificationResponse`. Never throws into the host's push path.
+    ///
+    /// A campaign push (alert or not) also makes the chat look for a campaign
+    /// post: forwarded from `willPresent`, a post that arrives while the app
+    /// is open shows over it at once instead of on the next return to the
+    /// foreground.
     @discardableResult
     public static func handlePush(userInfo: [AnyHashable: Any]) -> Bool {
         guard isClarityPush(userInfo: userInfo) else { return false }
         #if canImport(UIKit)
+        // An announcement may be waiting: with the app on screen it shows
+        // over it now, else when the app comes back.
+        if PushTicket.isCampaign(userInfo) {
+            onEngine { $0.checkCampaignPosts() }
+        }
         guard !PushAlert.isShownBySystem(userInfo) else { return true }
         let body = (userInfo["body"] as? String) ?? ""
         NotificationHelper.showNewMessage(
             body,
             language: config?.language,
-            ticketId: PushTicket.parse(userInfo[PushTicket.userInfoKey])
+            ticketId: PushTicket.parse(userInfo[PushTicket.userInfoKey]),
+            slot: NotificationSlot.of(userInfo)
         )
         #endif
         return true
@@ -396,7 +407,8 @@ public enum Clarity {
     /// Route a notification tap: when the response is Clarity's (the SDK's
     /// local "new message" notification, or a Clarity push the system
     /// displayed), opens the widget — at the push's conversation when it
-    /// names one — and returns true.
+    /// names one — and returns true. A campaign post's push opens no chat:
+    /// the app comes forward and the post shows over it.
     /// Forward from `userNotificationCenter(_:didReceive:withCompletionHandler:)`.
     @discardableResult
     public static func handleNotificationResponse(_ response: UNNotificationResponse) -> Bool {
@@ -409,6 +421,13 @@ public enum Clarity {
             || isClarityPush(userInfo: userInfo)
         else {
             return false
+        }
+        // An announcement shows over the app, never in the chat. Only the
+        // notification tapped goes: an unread reply's stays.
+        if PushTicket.isCampaignPost(userInfo) {
+            NotificationHelper.cancel(identifier: response.notification.request.identifier)
+            onEngine { $0.campaignPostPushTapped() }
+            return true
         }
         NotificationHelper.cancel()
         // Both kinds carry the conversation under the same key: the platform

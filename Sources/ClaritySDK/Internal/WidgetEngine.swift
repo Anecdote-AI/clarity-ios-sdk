@@ -125,6 +125,28 @@ final class WidgetEngine: NSObject {
     /// The host heard the chat step aside, so it hears it come back.
     var hostHeardAside = false
 
+    /// A chat presentation is under way (`presentContainer` until it is
+    /// mounted or dropped): the reveal gate and the busy retry take real
+    /// time, and a campaign announcement laid over the app meanwhile would
+    /// become the chat's presenter (`WidgetEngine+CampaignPost`).
+    var chatOnItsWay = false
+
+    /// The campaign message of the announcement laid over the app last, to
+    /// clear its push once shown.
+    var campaignPostMessageId: Int?
+
+    /// When the page looks for an announcement because the app came back.
+    var foregroundGate = AppForegroundGate()
+
+    /// The app-lifecycle observers behind `foregroundGate`; installed once.
+    var lifecycleObservers: [NSObjectProtocol] = []
+
+    /// The chat is on screen, or on its way there: no announcement covers it.
+    var chatOpenOrOnItsWay: Bool {
+        widgetVisible || WidgetHolder.presentedContainer != nil
+            || pendingShowMode != nil || chatOnItsWay
+    }
+
     // MARK: - Lifecycle
 
     func initialize(config: ClarityConfig) {
@@ -133,6 +155,7 @@ final class WidgetEngine: NSObject {
         // Where the app's keyboard is, from now on: a bubble that comes up
         // while it is already open stays clear of it.
         KeyboardWatch.start()
+        installCampaignPostHooks()
         auditHostAppProvisioning()
         schedulePreloadIfEnabled()
     }
@@ -438,7 +461,7 @@ final class WidgetEngine: NSObject {
         MainThread.run { [self] in
             widgetVisible = visible
             if visible {
-                resetUnreadState()
+                resetUnreadState(keepingCampaignPosts: true)
             }
             sendMessageToWebView(OutboundMessage.widgetVisibilityChanged(visible: visible))
         }
@@ -481,10 +504,15 @@ final class WidgetEngine: NSObject {
     }
 
     /// Zero every externally visible unread surface: the counter, the posted
-    /// notification and the host badge callback.
-    private func resetUnreadState() {
+    /// notifications and the host badge callback. A campaign chat message's
+    /// local notification is read in the chat like a reply's; an
+    /// announcement's is not, and stays for the chat opening
+    /// (`keepingCampaignPosts`) — it goes once the announcement shows, or
+    /// with the session it belongs to.
+    private func resetUnreadState(keepingCampaignPosts: Bool = false) {
         unreadCount = 0
         NotificationHelper.cancel()
+        NotificationHelper.cancelCampaigns(keepingPosts: keepingCampaignPosts)
         notify { $0.onUnreadCountChanged(0) }
     }
 
@@ -591,6 +619,7 @@ final class WidgetEngine: NSObject {
         let dying = webView
         webView = nil
         state = .idle
+        chatOnItsWay = false
         WidgetHolder.closeRequested = false
         if let dying { teardownWebViewInstance(dying) }
         inAppTools.forgetSecurityPasses()
@@ -601,6 +630,8 @@ final class WidgetEngine: NSObject {
     /// references. Shared by `resetWebView` and the failed-load teardown.
     private func teardownWebViewInstance(_ dying: WKWebView) {
         if WidgetHolder.warmWebView === dying { WidgetHolder.warmWebView = nil }
+        // An announcement over the app goes with its page.
+        closeCampaignPost()
         // Never drop a WebView that is still presented without closing
         // the widget UI first — the visible container would keep
         // rendering a dead view.
@@ -771,6 +802,9 @@ final class WidgetEngine: NSObject {
                 // phases (load, reveal gate) need one.
                 WarmupHost.detach(webView)
             }
+            // A campaign announcement may be waiting: the page asks for its
+            // list now that it knows the chat is hidden (it only asks then).
+            checkCampaignPosts()
         }
     }
 
@@ -786,6 +820,9 @@ final class WidgetEngine: NSObject {
         // explicit show/preload starts the next generation.
         loadGeneration += 1
         state = .failed
+        closeCampaignPost()
+        // A presentation still under way for the failed page never mounts.
+        chatOnItsWay = false
         // Read before the reset below: whether anyone was waiting on a window
         // decides whether the developer diagnostic is presented at all.
         let showWasPending = pendingShowMode != nil
@@ -967,6 +1004,10 @@ final class WidgetEngine: NSObject {
             voiceBubbleMeasured(width: width, height: height)
         case .expandVoiceCall:
             expandVoiceCall()
+        case .showCampaignPost(let messageId):
+            showCampaignPost(messageId: messageId)
+        case .campaignPostClosed:
+            closeCampaignPost()
         case .inAppToolsRejected(let rejected):
             // The backend refused these declarations (the page also has them
             // in its console, which this SDK does not forward).
@@ -1099,6 +1140,8 @@ final class WidgetEngine: NSObject {
     /// the agent made came back "not available in the app" (Android parity).
     private func onPageReloaded() {
         debug("page: reloaded")
+        // The card went with the old page: the new one asks again.
+        closeCampaignPost()
         // No call survives a reload; one that was a bubble opens as the chat.
         voice.reset()
         bubbleSizeWaiter = nil

@@ -37,6 +37,7 @@ final class WidgetURLTests: XCTestCase {
                 + "&organizationId=42"
                 + "&integrationKey=test-key"
                 + "&sdkVersion=\(ClarityVersion.current)"
+                + "&nativeCapabilities=campaignPost"
         )
     }
 
@@ -258,21 +259,36 @@ final class WidgetURLTests: XCTestCase {
     // Android's `WidgetUrlMicrophoneTest`.
     func testVoiceCollapseIsAdvertisedWithTheMicrophone() {
         let url = build(makeTestConfig(), microphoneAvailable: true)
-        XCTAssertTrue(url.contains("&nativeCapabilities=microphone%2CvoiceCollapse"))
+        XCTAssertTrue(url.contains("&nativeCapabilities=microphone%2CvoiceCollapse%2CcampaignPost"))
         XCTAssertFalse(build(makeTestConfig(), microphoneAvailable: false).contains("voiceCollapse"))
     }
 
     func testMicrophoneCapabilityOmittedWhenNotProvisioned() {
         let url = build(makeTestConfig(), microphoneAvailable: false)
-        XCTAssertFalse(url.contains("nativeCapabilities="))
+        XCTAssertFalse(url.contains("microphone"))
+        // Campaign announcements need nothing of the host's: always offered.
+        XCTAssertTrue(url.contains("&nativeCapabilities=campaignPost"))
     }
 
     func testMicrophoneCapabilityLeavesTheRestOfTheUrlAlone() {
         let without = build(makeTestConfig())
         let with = build(makeTestConfig(), microphoneAvailable: true)
         XCTAssertEqual(
-            with.replacingOccurrences(of: "&nativeCapabilities=microphone%2CvoiceCollapse", with: ""),
-            without
+            with.replacingOccurrences(
+                of: "&nativeCapabilities=microphone%2CvoiceCollapse%2CcampaignPost", with: ""
+            ),
+            without.replacingOccurrences(of: "&nativeCapabilities=campaignPost", with: "")
         )
+    }
+
+    // Campaign announcements (ACX-2356): the page lays a post over the app only
+    // for an SDK that says it can. Same spelling as Android's `WidgetUrl.kt`.
+    func testCampaignPostCapabilityIsAlwaysAdvertisedLast() throws {
+        for microphone in [false, true] {
+            let url = build(makeTestConfig(), microphoneAvailable: microphone)
+            let items = try XCTUnwrap(URLComponents(string: url)?.queryItems)
+            let capabilities = try XCTUnwrap(items.first { $0.name == "nativeCapabilities" }?.value)
+            XCTAssertEqual(capabilities.split(separator: ",").last, "campaignPost", url)
+        }
     }
 }

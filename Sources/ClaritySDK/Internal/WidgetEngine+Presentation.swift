@@ -25,6 +25,11 @@ extension WidgetEngine {
         awaitsFirstFrame: Bool = true
     ) {
         guard let config, let webView else { return }
+        // The chat takes the WebView from an announcement over the app — and
+        // must never be presented from its overlay, which would take the chat
+        // with it when it goes. The announcement comes again on a later check.
+        closeCampaignPost()
+        chatOnItsWay = true
         // A new presentation supersedes any not-yet-consumed close (last
         // command wins) — without this a stale latch would instantly close
         // the widget the host just asked to show.
@@ -58,6 +63,7 @@ extension WidgetEngine {
                 // Whatever aborted the present will not detach for us — do
                 // not leave the instance parked in the warmup host.
                 WarmupHost.detach(request.webView)
+                self.chatOnItsWay = false
                 return
             }
             self.issuePresent(request)
@@ -130,6 +136,7 @@ extension WidgetEngine {
 
         guard let presenter = request.resolvedPresenter else {
             debug("present: no view controller to present from")
+            chatOnItsWay = false
             return
         }
         // The presenter can be mid-transition (fast close→reopen). Retry once
@@ -150,18 +157,26 @@ extension WidgetEngine {
     private func scheduleBusyRetry(_ request: PresentRequest) {
         let generation = loadGeneration
         DispatchQueue.main.asyncAfter(deadline: .now() + Self.presentRetryDelay) { [weak self] in
-            guard let self, WidgetHolder.presentedContainer == nil,
+            guard let self else { return }
+            guard WidgetHolder.presentedContainer == nil,
                   !WidgetHolder.closeRequested, self.state == .loaded,
                   self.isStillCurrent(generation: generation, webView: request.webView)
-            else { return }
+            else {
+                self.chatOnItsWay = false
+                return
+            }
             self.debug("present: presenter busy — retrying \(request.mode.rawValue)")
-            guard let retryPresenter = request.resolvedPresenter else { return }
+            guard let retryPresenter = request.resolvedPresenter else {
+                self.chatOnItsWay = false
+                return
+            }
             // Still mid-transition (a slow dismissal, or the pinned
             // presenter presented something else): presenting now would
             // be rejected by UIKit AFTER mountAndPresent already claimed
             // WidgetHolder — a phantom "presented" widget. Drop instead.
             guard !retryPresenter.isMidTransition else {
                 self.debug("present: presenter still busy — dropping the request")
+                self.chatOnItsWay = false
                 return
             }
             self.mountAndPresent(from: retryPresenter, request)
@@ -185,6 +200,9 @@ extension WidgetEngine {
         )
         WidgetHolder.presentedWebView = request.webView
         WidgetHolder.presentedContainer = container
+        // On screen from here on as far as an announcement is concerned
+        // (`chatOpenOrOnItsWay` reads the container).
+        chatOnItsWay = false
         // From the bubble the sheet fades in (the container does it), as it
         // faded out: no slide.
         presenter.present(container, animated: !expandingVoiceCall || request.mode == .fullScreen)

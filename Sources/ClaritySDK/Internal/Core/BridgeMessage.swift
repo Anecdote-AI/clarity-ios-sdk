@@ -5,8 +5,8 @@ import Foundation
 ///
 ///  - `pageLoaded`             → page is authenticated and painted, safe to present
 ///  - `pageLoadedError`        → the page will never become ready, so stop waiting:
-///    its own `session/complete` was rejected (required contact attributes
-///    missing, token spent, platform error). Carries `error.code` (the HTTP
+///    its own `session/complete` was rejected (identity token refused,
+///    token spent, platform error). Carries `error.code` (the HTTP
 ///    status, 0 if there was no response) and `error.message`. Without it the
 ///    only signal is the load timeout, which cannot say why.
 ///  - `contentHeightDidChange` → content height in CSS px (parsed, currently unused)
@@ -31,6 +31,11 @@ import Foundation
 ///    CSS points
 ///  - `expandVoiceCall`        → the customer tapped the bubble, or a card came
 ///    that the call must show
+///  - `showCampaignPost`       → a campaign announcement is waiting (`messageId`)
+///    and the chat is not on screen: lay the page over the app
+///    (`CampaignPostHost`); the page draws the card once it hears it is there
+///  - `campaignPostClosed`     → the customer is done with the announcement:
+///    take the page off the app again
 ///
 /// Port of the Android SDK's `MessageAction.kt`; parsing defaults are kept
 /// identical (missing optional fields fall back rather than fail).
@@ -77,6 +82,11 @@ enum BridgeMessage: Equatable {
     case voiceBubbleSize(width: Int, height: Int)
     /// The customer tapped the bubble, or a card came that the call must show.
     case expandVoiceCall
+    /// A campaign announcement is waiting (ACX-2356); `messageId` names its
+    /// push, cleared once it shows (nil from a page that does not send it).
+    case showCampaignPost(messageId: Int?)
+    /// The customer closed the announcement, reacted to it or followed its button.
+    case campaignPostClosed
     case unknown(action: String)
 
     static let defaultInAppTimeoutMs = 20_000
@@ -171,6 +181,11 @@ enum BridgeMessage: Equatable {
             )
         case "expandVoiceCall":
             return .expandVoiceCall
+        case "showCampaignPost":
+            // The id only clears the post's notification: a missing one still asks.
+            return .showCampaignPost(messageId: PushTicket.parse(json["messageId"]))
+        case "campaignPostClosed":
+            return .campaignPostClosed
         default:
             return .unknown(action: action)
         }

@@ -170,6 +170,9 @@ extension WidgetEngine {
     /// in the sheet, or collapsed to the bubble from the start (which needs a
     /// window scene of the app's to stand in).
     func startVoiceCall(_ presentation: ClarityVoicePresentation) {
+        // A call takes the WebView from an announcement over the app; the
+        // announcement comes again on a later check.
+        closeCampaignPost()
         voice.callRequested()
         // A call on in the sheet is the voice assistant on screen already: the
         // bubble collapses it there, as the page's own collapse arrow does

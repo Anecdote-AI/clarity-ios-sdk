@@ -107,12 +107,29 @@ enum OutboundMessage {
         payload(action: "sendMessage", fields: ["text": text])
     }
 
+    /// The answer to the page's `showCampaignPost`, and any later change
+    /// (ACX-2356): `shown` is whether the page is over the app now — the page
+    /// draws the card only after `true`, so it is sent only once the overlay is
+    /// really on screen. `dismissed`: the customer took it off natively (the
+    /// VoiceOver escape gesture), which the page reports as a dismissal.
+    static func campaignPostShown(shown: Bool, dismissed: Bool) -> String {
+        payload(action: "campaignPostShown", fields: ["shown": shown, "dismissed": dismissed])
+    }
+
+    /// Something may have brought a campaign announcement (the app came back
+    /// to the foreground, a campaign push arrived or was tapped): the page asks
+    /// for its campaign messages again.
+    static func checkCampaignPosts() -> String {
+        payload(action: "checkCampaignPosts", fields: [:])
+    }
+
     /// Fields that may appear in a log line: SDK-generated, never
     /// host-supplied. `visible` is load-bearing for diagnosis — unread-badge
     /// and notification timing questions are answered by the order of the
     /// visibility flips against message delivery, and an action name alone
-    /// cannot answer them.
-    private static let loggableFields = ["visible", "collapsed", "corner", "side"]
+    /// cannot answer them. `shown`/`dismissed` answer the same for a campaign
+    /// announcement over the app.
+    private static let loggableFields = ["visible", "collapsed", "corner", "side", "shown", "dismissed"]
 
     /// The loggable form of a payload built above: the action name plus the
     /// allowlisted fields, and NOTHING else. The payloads carry the APNs device

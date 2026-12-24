@@ -170,4 +170,35 @@ final class OutboundMessageTests: XCTestCase {
             "widgetVisibilityChanged visible=false"
         )
     }
+
+    // Campaign announcements (ACX-2356), spelled as the page reads them
+    // (`NativeSdkInboundAction` in the live-chat `consts.ts`).
+    func testTheCampaignPostAnswer() throws {
+        let shown = try parse(OutboundMessage.campaignPostShown(shown: true, dismissed: false))
+        XCTAssertEqual(shown["action"] as? String, "campaignPostShown")
+        XCTAssertEqual(shown["shown"] as? Bool, true)
+        XCTAssertEqual(shown["dismissed"] as? Bool, false)
+        XCTAssertEqual(shown.count, 3)
+
+        let dismissed = try parse(OutboundMessage.campaignPostShown(shown: false, dismissed: true))
+        XCTAssertEqual(dismissed["shown"] as? Bool, false)
+        XCTAssertEqual(dismissed["dismissed"] as? Bool, true)
+    }
+
+    func testCheckCampaignPostsCarriesOnlyItsAction() throws {
+        let object = try parse(OutboundMessage.checkCampaignPosts())
+        XCTAssertEqual(object["action"] as? String, "checkCampaignPosts")
+        XCTAssertEqual(object.count, 1)
+    }
+
+    /// Whether the page was told it is over the app is what a "the post never
+    /// showed" question is answered from; SDK-generated, never host data.
+    func testLoggableSummaryKeepsTheCampaignPostAnswer() {
+        XCTAssertEqual(
+            OutboundMessage.loggableSummary(
+                ofPayload: OutboundMessage.campaignPostShown(shown: false, dismissed: true)
+            ),
+            "campaignPostShown shown=false dismissed=true"
+        )
+    }
 }
